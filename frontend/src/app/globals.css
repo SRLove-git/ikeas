@@ -2011,6 +2011,11 @@ html[data-portal-flip="true"] body {
 
   .portal-world__visual img {
     max-height: 360px;
+    filter: none;
+  }
+
+  .portal-world__visual--medical img {
+    mix-blend-mode: normal;
   }
 
   .portal-account {

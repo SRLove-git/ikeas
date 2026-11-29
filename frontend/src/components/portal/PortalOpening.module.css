@@ -109,3 +109,65 @@
     opacity: 1;
   }
 }
+
+@media (max-width: 767px) and (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  .stage:not(:has(:target)):has(.curtain:not([hidden])) {
+    .curtain {
+      transform-origin: right center;
+      animation: mobileOpeningWipe 1500ms linear both;
+    }
+
+    .curtain::after {
+      clip-path: none;
+      transform-origin: center bottom;
+      animation: mobileProgressFill 650ms linear both;
+    }
+
+    [data-company-visual] img {
+      animation: none;
+    }
+
+    [data-portal-company] h1::after {
+      animation: fillTitle 740ms 80ms var(--portal-ease-enter) both;
+    }
+
+    :global(.portal-header) {
+      animation: mobileHeaderReveal 420ms 900ms ease-out both;
+    }
+
+    nav:has([data-portal-progress-item]) {
+      animation: enterIndex 220ms 1220ms ease-out both;
+    }
+  }
+}
+
+@keyframes mobileOpeningWipe {
+  0%,
+  55% {
+    transform: scaleX(1);
+    animation-timing-function: cubic-bezier(0.77, 0, 0.175, 1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes mobileProgressFill {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes mobileHeaderReveal {
+  from {
+    opacity: 0;
+    transform: translateY(-14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
