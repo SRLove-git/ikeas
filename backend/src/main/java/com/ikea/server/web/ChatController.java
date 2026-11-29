@@ -1,5 +1,6 @@
 package com.ikea.server.web;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.ikea.server.data.ChatHistoryStore;
 import com.ikea.server.data.ChatKnowledgeStore;
 import com.ikea.server.constant.SecurityConstants;
@@ -15,6 +16,10 @@ import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.Pattern;
 import java.util.ArrayList;
 import java.util.Map;
+import java.util.UUID;
+import jakarta.validation.constraints.NotNull;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import java.util.List;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -29,7 +34,11 @@ public class ChatController {
   public record ChatMessage(@NotBlank @Size(max = 2000) String message,
                             @Size(max = 80) String orderNo,
                             @Pattern(regexp = "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}") String conversationId,
-                            @Size(max = 200) String productSlug) {
+                            @Size(max = 200) String productSlug,
+                            Integer receiptVersion, boolean startNewConversation) {
+    public ChatMessage(String message, String orderNo, String conversationId, String productSlug) {
+      this(message, orderNo, conversationId, productSlug, null, false);
+    }
     public ChatMessage(String message, String orderNo) { this(message, orderNo, null, null); }
     public ChatMessage(String message, String orderNo, String conversationId) {
       this(message, orderNo, conversationId, null);
@@ -38,7 +47,22 @@ public class ChatController {
 
   public record ChatReply(String reply, List<Map<String, String>> citations,
                           List<SupportProductCatalog.ProductLink> products,
-                          boolean requiresHuman, boolean degraded) {}
+                          boolean requiresHuman, boolean degraded,
+                          @JsonInclude(JsonInclude.Include.NON_NULL) String conversationId,
+                          @JsonInclude(JsonInclude.Include.NON_NULL) String receiptToken) {
+    public ChatReply(String reply, List<Map<String, String>> citations,
+                     List<SupportProductCatalog.ProductLink> products,
+                     boolean requiresHuman, boolean degraded) {
+      this(reply, citations, products, requiresHuman, degraded, null, null);
+    }
+  }
+
+  public record Receipt(@NotNull UUID conversationId,
+                        @NotBlank @Size(max = 512) String receiptToken,
+                        @NotNull @Pattern(regexp = "delivered|resolved") String kind) {}
+
+  // Receipt retries have their own quota so they cannot consume the chat generation allowance.
+  private final ChatRequestGuard receiptGuard = new ChatRequestGuard(60, 120, 600, 16);
 
   private final ChatHistoryStore chatHistory;
   private final ChatKnowledgeStore knowledgeStore;
@@ -92,7 +116,12 @@ public class ChatController {
       try {
         // Conversation continuity comes from the random conversation ID; the external service
         // does not need the storefront's persistent numeric customer identifier.
-        var answer = ai.answer(message.message(), null, evidence, message.conversationId());
+        boolean track = Integer.valueOf(1).equals(message.receiptVersion());
+        boolean first = track && message.startNewConversation();
+        String conversation = first ? UUID.randomUUID().toString() : message.conversationId();
+        var answer = track && conversation != null
+            ? ai.answer(message.message(), null, evidence, conversation, first)
+            : ai.answer(message.message(), null, evidence, conversation);
         List<Map<String, String>> citations = answer.citations() == null
             ? List.of()
             : answer.citations().stream().filter(java.util.Objects::nonNull).toList();
@@ -100,8 +129,8 @@ public class ChatController {
             answer.answer(),
             citations,
             productCatalog.linksFromAnswer(answer.answer(), citations),
-            answer.requires_human(),
-            false);
+            answer.requires_human(), false, track ? conversation : null,
+            track ? answer.receipt_token() : null);
       } catch (IllegalStateException ex) {
         // An unavailable model must never be presented as an executed business operation.
         result = new ChatReply("智能客服暂时无法连接，请稍后重试或通过客户服务页面联系人工。",
@@ -109,6 +138,19 @@ public class ChatController {
       }
       chatHistory.record(userId, message.message(), result.reply());
       return result;
+    }
+  }
+
+  @PostMapping("/receipts")
+  public ResponseEntity<Void> receipt(@Valid @RequestBody Receipt receipt, HttpServletRequest request) {
+    String userId = (String) request.getAttribute(SecurityConstants.USER_ID_ATTRIBUTE);
+    try (ChatRequestGuard.Lease ignored = receiptGuard.acquire(userId, clientAddress(request))) {
+      int status = ai.acknowledge(receipt.conversationId().toString(), receipt.receiptToken(), receipt.kind());
+      if (status == 204) return ResponseEntity.noContent().build();
+      if (status == 403 || status == 422) return ResponseEntity.badRequest().build();
+      return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
+    } catch (IllegalStateException ex) {
+      return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
     }
   }
 
