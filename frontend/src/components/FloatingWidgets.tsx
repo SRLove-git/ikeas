@@ -13,6 +13,7 @@ import {
   type ReceiptStage,
 } from "@/components/StorefrontReplyReceipt"
 import { apiJson, ApiError } from "@/lib/api"
+import { useAuth } from "@/lib/auth"
 import { formatPrice } from "@/lib/catalog-format"
 import { productHref } from "@/lib/product-url"
 import {
@@ -37,6 +38,7 @@ interface ChatMessage {
   requiresHuman?: boolean
   receipt?: ReplyReceipt
   humanSequence?: number
+  agentName?: string
   sources?: string[]
   products?: ProductLink[]
   decisionTrace?: DecisionTrace
@@ -195,6 +197,10 @@ function readStoredProducts(value: unknown): ProductLink[] | undefined {
   return products.length > 0 ? products : undefined
 }
 
+function supportsReplyReceipts() {
+  return typeof window.IntersectionObserver === "function" && !!document.visibilityState
+}
+
 function readStoredMessages(): ChatMessage[] {
   if (typeof window === "undefined") return []
   try {
@@ -203,6 +209,7 @@ function readStoredMessages(): ChatMessage[] {
     const parsed: unknown = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
     const messages: ChatMessage[] = []
+    const acceptsReceipts = supportsReplyReceipts()
     for (const item of parsed) {
       if (!item || typeof item !== "object") continue
       const candidate = item as Partial<ChatMessage>
@@ -215,7 +222,14 @@ function readStoredMessages(): ChatMessage[] {
           role: candidate.role,
           text: replyForProductCards(candidate.text, Boolean(products?.length)),
           requiresHuman: candidate.requiresHuman === true,
-          receipt: candidate.role === "bot" ? readReplyReceipt(candidate.receipt) : undefined,
+          receipt:
+            acceptsReceipts && candidate.role !== "user"
+              ? readReplyReceipt(candidate.receipt)
+              : undefined,
+          agentName:
+            candidate.role === "human" && typeof candidate.agentName === "string"
+              ? candidate.agentName
+              : undefined,
           humanSequence:
             typeof candidate.humanSequence === "number" && candidate.humanSequence > 0
               ? Math.floor(candidate.humanSequence)
@@ -288,6 +302,7 @@ function ChatText({ text }: { text: string }) {
 }
 
 export function FloatingWidgets() {
+  const { ready: identityReady } = useAuth()
   const { t } = useTranslation()
   const pathname = usePathname()
   const productSlug = (() => {
@@ -324,11 +339,15 @@ export function FloatingWidgets() {
 
   const updateReceipt = useCallback((token: string, stage: ReceiptStage) => {
     setChatMessages((current) => {
-      const next = current.map((message) =>
-        message.receipt?.token === token
-          ? { ...message, receipt: { ...message.receipt, stage } }
-          : message,
+      const index = current.findIndex(
+        (message) =>
+          message.receipt?.token === token &&
+          message.receipt.conversationId === conversationId.current,
       )
+      const receipt = current[index]?.receipt
+      if (!receipt) return current
+      const next = [...current]
+      next[index] = { ...current[index], receipt: { ...receipt, stage } }
       storeMessages(next)
       return next
     })
@@ -345,6 +364,7 @@ export function FloatingWidgets() {
   useEffect(() => {
     // The storefront renders SiteLayout per page, so the widget remounts on navigation.
     // Restore the current tab's chat instead of showing a fresh greeting every time.
+    if (!identityReady) return
     const stored = readStoredMessages()
     if (stored.length > 0) {
       setChatMessages(stored)
@@ -363,7 +383,7 @@ export function FloatingWidgets() {
     } catch {
       // Session storage may be unavailable; keep the widget closed.
     }
-  }, [])
+  }, [identityReady])
 
   useEffect(() => {
     const resetForIdentityChange = () => {
@@ -393,17 +413,33 @@ export function FloatingWidgets() {
   useEffect(() => {
     if (!showChat || !activeConversationId) return
     let active = true
+    let polling = false
+    const currentConversation = activeConversationId
+    const acceptsReceipts = supportsReplyReceipts()
     const poll = async () => {
-      const currentConversation = activeConversationId
+      if (polling) return
+      polling = true
+      const generation = chatGeneration.current
       try {
         const data = await apiJson<{
           status: "none" | "pending" | "claimed" | "resolved"
           assigned_to: string | null
-          replies: Array<{ sequence: number; text: string; time: string; agent_name: string }>
+          replies: Array<{
+            sequence: number
+            text: string
+            time: string
+            agent_name: string
+            receipt_token?: string
+          }>
         }>(
-          `/chat/handoff/${encodeURIComponent(currentConversation)}?afterSequence=${lastHumanSequence.current}`,
+          `/chat/handoff/${encodeURIComponent(currentConversation)}?afterSequence=${lastHumanSequence.current}${acceptsReceipts ? "&receiptVersion=1" : ""}`,
         )
-        if (!active) return
+        if (
+          !active ||
+          generation !== chatGeneration.current ||
+          currentConversation !== conversationId.current
+        )
+          return
         setHandoffStatus(data.status)
         setAssignedAgent(data.assigned_to)
         const replies = data.replies
@@ -412,23 +448,38 @@ export function FloatingWidgets() {
         if (replies.length > 0) {
           lastHumanSequence.current = replies[replies.length - 1].sequence
           setChatMessages((current) => {
-            const existing = new Set(current.map((message) => message.humanSequence).filter(Boolean))
-            const next = [
-              ...current,
-              ...replies
-                .filter((reply) => !existing.has(reply.sequence))
-                .map((reply): ChatMessage => ({
-                  role: "human",
-                  text: reply.text,
-                  humanSequence: reply.sequence,
-                })),
-            ]
+            if (
+              generation !== chatGeneration.current ||
+              currentConversation !== conversationId.current
+            )
+              return current
+            const existing = new Set(current.map((message) => message.humanSequence))
+            const next = [...current]
+            for (const reply of replies) {
+              if (existing.has(reply.sequence)) continue
+              existing.add(reply.sequence)
+              next.push({
+                role: "human",
+                text: reply.text,
+                humanSequence: reply.sequence,
+                agentName: reply.agent_name,
+                receipt: acceptsReceipts
+                  ? readReplyReceipt({
+                      token: reply.receipt_token,
+                      conversationId: currentConversation,
+                      stage: "invited",
+                    })
+                  : undefined,
+              })
+            }
             storeMessages(next)
             return next
           })
         }
       } catch {
         // Keep the chat usable while the handoff status endpoint is temporarily unavailable.
+      } finally {
+        polling = false
       }
     }
     void poll()
@@ -501,9 +552,8 @@ export function FloatingWidgets() {
   const sendChat = async (event: React.FormEvent) => {
     event.preventDefault()
     const text = chatInput.trim()
-    if (!text || sendingChat || chatRequest.current) return
-    const supportsReceipts =
-      typeof window.IntersectionObserver === "function" && !!document.visibilityState
+    if (!identityReady || !text || sendingChat || chatRequest.current) return
+    const supportsReceipts = supportsReplyReceipts()
     const startNewConversation =
       !conversationId.current && !chatMessages.some((chat) => chat.role === "user")
     appendMessage({ role: "user", text })
@@ -527,7 +577,10 @@ export function FloatingWidgets() {
         products?: ProductLink[]
       }>("/chat/messages", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(supportsReceipts ? { "X-Storefront-Human-Receipts": "1" } : {}),
+        },
         body: JSON.stringify({
           message: text,
           orderNo: orderNo.trim() || undefined,
@@ -545,11 +598,13 @@ export function FloatingWidgets() {
           storeConversation(data.conversationId)
         }
         appendMessage({
-          receipt: readReplyReceipt({
-            token: data.receiptToken,
-            conversationId: data.conversationId,
-            stage: "invited",
-          }),
+          receipt: supportsReceipts
+            ? readReplyReceipt({
+                token: data.receiptToken,
+                conversationId: data.conversationId,
+                stage: "invited",
+              })
+            : undefined,
           role: "bot",
           text: replyForProductCards(
             data.reply ?? t("floating.chatFallback"),
@@ -656,9 +711,9 @@ export function FloatingWidgets() {
                     ? "max-w-[220px] self-end rounded-lg rounded-tr-none bg-ikea-blue p-3 text-sm text-white"
                     : chat.role === "human"
                       ? "max-w-[240px] rounded-lg rounded-tl-none border border-ikea-blue/30 bg-blue-50 p-3 text-sm text-ikea-black"
-                    : chat.products?.length || chat.decisionTrace
-                      ? "w-full rounded-lg rounded-tl-none bg-ikea-gray-100 p-3 text-sm text-ikea-black"
-                      : "max-w-[220px] rounded-lg rounded-tl-none bg-ikea-gray-100 p-3 text-sm text-ikea-black"
+                      : chat.products?.length || chat.decisionTrace
+                        ? "w-full rounded-lg rounded-tl-none bg-ikea-gray-100 p-3 text-sm text-ikea-black"
+                        : "max-w-[220px] rounded-lg rounded-tl-none bg-ikea-gray-100 p-3 text-sm text-ikea-black"
                 }
               >
                 {chat.role === "bot" && chat.decisionTrace ? (
@@ -738,7 +793,7 @@ export function FloatingWidgets() {
                 ) : null}
                 {chat.role === "human" ? (
                   <strong className="mb-1 block text-xs text-ikea-blue">
-                    {assignedAgent || t("floating.humanAgent", "人工客服")}
+                    {chat.agentName || assignedAgent || t("floating.humanAgent", "人工客服")}
                   </strong>
                 ) : null}
                 {chat.receipt && chat.receipt.conversationId === activeConversationId ? (
@@ -747,7 +802,7 @@ export function FloatingWidgets() {
                     receipt={chat.receipt}
                     onChange={updateReceipt}
                   >
-                    <ChatText text={chat.text} />
+                    {chat.role === "bot" ? <ChatText text={chat.text} /> : chat.text}
                   </StorefrontReplyReceipt>
                 ) : chat.role === "bot" ? (
                   <ChatText text={chat.text} />
@@ -898,7 +953,7 @@ export function FloatingWidgets() {
               />
               <button
                 type="submit"
-                disabled={sendingChat || !chatInput.trim()}
+                disabled={!identityReady || sendingChat || !chatInput.trim()}
                 className="i-btn i-btn--small i-btn--primary shrink-0 rounded-full disabled:opacity-50"
               >
                 <span className="i-btn__label">{t("floating.send")}</span>
