@@ -115,6 +115,10 @@
     "bookingServicePressure": "Blood pressure"
   },
   "floating": {
+    "confirmReplyResolved": "This reply solved my question",
+    "replyResolved": "Marked as resolved",
+    "replyConfirming": "Sending confirmation…",
+    "replyReceiptExpired": "Confirmation is no longer available for this reply",
     "orderContext": "Order number (optional)",
     "orderContextAria": "Order number (optional; sign in to look up)",
     "humanSupport": "Contact human support",

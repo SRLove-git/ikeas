@@ -111,6 +111,10 @@
     "bookingServicePressure": "Tekanan darah"
   },
   "floating": {
+    "confirmReplyResolved": "Jawaban ini menyelesaikan pertanyaan saya",
+    "replyResolved": "Ditandai selesai",
+    "replyConfirming": "Mengirim konfirmasi…",
+    "replyReceiptExpired": "Konfirmasi untuk jawaban ini tidak lagi tersedia",
     "orderContext": "Nomor pesanan (opsional)",
     "orderContextAria": "Nomor pesanan (opsional; masuk untuk memeriksa)",
     "humanSupport": "Hubungi petugas layanan pelanggan",

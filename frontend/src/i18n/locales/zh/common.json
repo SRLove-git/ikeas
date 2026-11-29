@@ -111,6 +111,10 @@
     "bookingServicePressure": "血压检测"
   },
   "floating": {
+    "confirmReplyResolved": "这条回复解决了我的问题",
+    "replyResolved": "已确认解决",
+    "replyConfirming": "正在提交确认…",
+    "replyReceiptExpired": "该回复的确认入口已失效",
     "orderContext": "订单号（选填）",
     "orderContextAria": "关联订单号（选填，查询需登录）",
     "humanSupport": "联系人工客服",
