@@ -21,6 +21,9 @@ import jakarta.validation.constraints.NotNull;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import java.util.List;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -86,9 +89,13 @@ public class ChatController {
   public ChatReply reply(@Valid @RequestBody ChatMessage message, HttpServletRequest request) {
     String userId = (String) request.getAttribute(SecurityConstants.USER_ID_ATTRIBUTE);
     try (ChatRequestGuard.Lease ignored = requestGuard.acquire(userId, clientAddress(request))) {
+      boolean track = Integer.valueOf(1).equals(message.receiptVersion());
+      boolean first = track && message.startNewConversation();
+      String conversation = first ? UUID.randomUUID().toString() : message.conversationId();
       String orderNo = message.orderNo();
       if (orderNo != null && !orderNo.isBlank()) {
         if (userId == null) throw new UnauthorizedException("请先登录后查询订单");
+        String startTicket = track && conversation != null ? ai.startOrderReceipt(conversation, first) : null;
         var order = orders.get(Long.valueOf(userId), orderNo.trim());
         // Keep customer-scoped transaction details inside this backend. Order data and the
         // authenticated user identifier must never be forwarded to the external AI service.
@@ -97,7 +104,10 @@ public class ChatController {
                 + "。物流轨迹、退款到账等详情请以订单详情页为准，或联系人工客服。",
             List.of(), List.of(), false, false);
         chatHistory.record(userId, message.message(), result.reply());
-        return result;
+        if (!track || conversation == null) return result;
+        String token = startTicket == null ? null : ai.finishOrderReceipt(conversation, startTicket);
+        return new ChatReply(result.reply(), result.citations(), result.products(), false, false,
+            conversation, token);
       }
 
       ChatKnowledgeStore.Knowledge knowledge = knowledgeStore.load();
@@ -116,12 +126,14 @@ public class ChatController {
       try {
         // Conversation continuity comes from the random conversation ID; the external service
         // does not need the storefront's persistent numeric customer identifier.
-        boolean track = Integer.valueOf(1).equals(message.receiptVersion());
-        boolean first = track && message.startNewConversation();
-        String conversation = first ? UUID.randomUUID().toString() : message.conversationId();
-        var answer = track && conversation != null
-            ? ai.answer(message.message(), null, evidence, conversation, first)
-            : ai.answer(message.message(), null, evidence, conversation);
+        NovaSupportClient.Reply answer;
+        if (track && conversation != null && "1".equals(request.getHeader("X-Storefront-Human-Receipts"))) {
+          answer = ai.answer(message.message(), null, evidence, conversation, first, true);
+        } else if (track && conversation != null) {
+          answer = ai.answer(message.message(), null, evidence, conversation, first);
+        } else {
+          answer = ai.answer(message.message(), null, evidence, conversation);
+        }
         List<Map<String, String>> citations = answer.citations() == null
             ? List.of()
             : answer.citations().stream().filter(java.util.Objects::nonNull).toList();
@@ -138,6 +150,20 @@ public class ChatController {
       }
       chatHistory.record(userId, message.message(), result.reply());
       return result;
+    }
+  }
+
+  @GetMapping(value = "/handoff/{conversationId}", params = "receiptVersion=1")
+  public ResponseEntity<NovaSupportClient.ReceiptHandoff> receiptHandoff(
+      @PathVariable UUID conversationId, @RequestParam(defaultValue = "0") int afterSequence,
+      HttpServletRequest request) {
+    if (afterSequence < 0) return ResponseEntity.badRequest().build();
+    String userId = (String) request.getAttribute(SecurityConstants.USER_ID_ATTRIBUTE);
+    try (ChatRequestGuard.Lease ignored = requestGuard.acquire(userId, clientAddress(request))) {
+      var snapshot = ai.receiptHandoff(conversationId.toString(), afterSequence);
+      return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(snapshot);
+    } catch (IllegalStateException ex) {
+      return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
     }
   }
 

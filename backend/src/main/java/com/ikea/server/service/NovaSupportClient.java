@@ -53,6 +53,11 @@ public class NovaSupportClient {
   /** Null keeps the legacy signed body exactly as before. */
   public Reply answer(String message, String subject, List<Evidence> evidence,
                       String conversationId, Boolean firstTurn) {
+    return answer(message, subject, evidence, conversationId, firstTurn, false);
+  }
+
+  public Reply answer(String message, String subject, List<Evidence> evidence,
+                      String conversationId, Boolean firstTurn, boolean humanReceipts) {
     if (secret.isBlank()) throw new IllegalStateException("NOVA AI is not configured");
     try {
       var payload = new java.util.LinkedHashMap<String, Object>();
@@ -63,10 +68,14 @@ public class NovaSupportClient {
       if (firstTurn != null) {
         payload.put("receipt_version", 1);
         payload.put("first_turn", firstTurn);
+        if (humanReceipts) payload.put("human_receipts", true);
       }
       String body = mapper.writeValueAsString(payload);
       var response = sendSigned("/v1/integrations/buzud/chat", body);
       // Older NOVA servers reject unknown fields before forwarding the question to the model.
+      if (response.statusCode() == 422 && payload.remove("human_receipts") != null) {
+        response = sendSigned("/v1/integrations/buzud/chat", mapper.writeValueAsString(payload));
+      }
       if (response.statusCode() == 422 && payload.containsKey("receipt_version")) {
         payload.remove("receipt_version");
         payload.remove("first_turn");
@@ -81,6 +90,64 @@ public class NovaSupportClient {
       throw new IllegalStateException("NOVA request interrupted", ex);
     } catch (Exception ex) {
       throw new IllegalStateException("NOVA request failed", ex);
+    }
+  }
+
+  public record PolledReply(int sequence, String text, String time, String agent_name,
+                            @com.fasterxml.jackson.annotation.JsonInclude(
+                                com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                            String receipt_token) {}
+  public record ReceiptHandoff(String status, String assigned_to, List<PolledReply> replies) {}
+  private record OrderRegistration(String start_ticket, String receipt_token) {}
+  private static final String ORDER_RECEIPT = "/v1/integrations/buzud/order-reply";
+
+  public ReceiptHandoff receiptHandoff(String conversation, int afterSequence) {
+    Map<String, Object> body = new java.util.LinkedHashMap<>();
+    body.put("conversation_id", conversation);
+    body.put("after_sequence", afterSequence);
+    body.put("receipt_version", 1);
+    String path = "/v1/integrations/buzud/handoff";
+    try {
+      var result = sendSigned(path, mapper.writeValueAsString(body));
+      if (result.statusCode() == 422) {
+        body.remove("receipt_version");
+        result = sendSigned(path, mapper.writeValueAsString(body));
+      }
+      if (result.statusCode() != 200) throw new IllegalStateException("NOVA handoff unavailable");
+      var snapshot = mapper.readValue(result.body(), ReceiptHandoff.class);
+      return new ReceiptHandoff(snapshot.status() == null ? "none" : snapshot.status(),
+          snapshot.assigned_to(), snapshot.replies() == null ? List.of() : snapshot.replies());
+    } catch (InterruptedException ex) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException("NOVA handoff interrupted", ex);
+    } catch (java.io.IOException ex) {
+      throw new IllegalStateException("NOVA handoff unavailable", ex);
+    }
+  }
+
+  public String startOrderReceipt(String conversation, boolean first) {
+    var result = registerOrder(Map.of("action", "order_start",
+        "conversation_id", conversation, "first_turn", first));
+    return result == null ? null : result.start_ticket();
+  }
+
+  public String finishOrderReceipt(String conversation, String startTicket) {
+    var result = registerOrder(Map.of("action", "order_ready",
+        "conversation_id", conversation, "start_ticket", startTicket));
+    return result == null ? null : result.receipt_token();
+  }
+
+  // Measurement is optional. Bound its network wait independently of a normal AI question.
+  private OrderRegistration registerOrder(Map<String, Object> fields) {
+    if (secret.isBlank()) return null;
+    try {
+      var response = sendSigned(ORDER_RECEIPT, mapper.writeValueAsString(fields), Duration.ofSeconds(1));
+      return response.statusCode() == 200 ? mapper.readValue(response.body(), OrderRegistration.class) : null;
+    } catch (InterruptedException ex) {
+      Thread.currentThread().interrupt();
+      return null;
+    } catch (java.io.IOException | IllegalStateException | IllegalArgumentException ex) {
+      return null;
     }
   }
 
@@ -100,6 +167,12 @@ public class NovaSupportClient {
 
   private HttpResponse<String> sendSigned(String path, String body)
       throws java.io.IOException, InterruptedException {
+    return sendSigned(path, body, Duration.ofSeconds(30));
+  }
+
+  private HttpResponse<String> sendSigned(String path, String body, Duration timeout)
+      throws java.io.IOException, InterruptedException {
+    if (secret.isBlank()) throw new IllegalStateException("NOVA AI is not configured");
     String timestamp = Long.toString(Instant.now().getEpochSecond());
     Mac mac;
     try {
@@ -111,7 +184,7 @@ public class NovaSupportClient {
     String signature = HexFormat.of().formatHex(mac.doFinal(
         ("buzud\n" + timestamp + "\n" + body).getBytes(StandardCharsets.UTF_8)));
     var request = HttpRequest.newBuilder(URI.create(baseUrl + path))
-        .timeout(Duration.ofSeconds(30)).header("Content-Type", "application/json")
+        .timeout(timeout).header("Content-Type", "application/json")
         .header("X-Support-Timestamp", timestamp).header("X-Support-Signature", signature)
         .POST(HttpRequest.BodyPublishers.ofString(body)).build();
     return client.send(request, HttpResponse.BodyHandlers.ofString());
