@@ -8,6 +8,7 @@ import QRCode from "react-qr-code"
 import { SiteImage } from "@/components/SiteImage"
 import { useAuth } from "@/lib/auth"
 import { Breadcrumbs } from "@/components/Breadcrumbs"
+import { ReferralQrCode } from "@/components/ReferralQrCode"
 import {
   apiJson,
   type CreatePaymentResponse,
@@ -15,6 +16,7 @@ import {
   type PaymentOptions,
   type PaymentStatusResponse,
   type OrderResponse,
+  type ReferralSummary,
 } from "@/lib/api"
 import { API_BASE, getToken } from "@/lib/api"
 import { formatPrice } from "@/lib/catalog-format"
@@ -25,7 +27,7 @@ import {
   PAYMENT_METHODS,
   type PaymentMethodId,
 } from "@/lib/payment-methods"
-import { SITE_SCOPE } from "@/lib/site-scope"
+import { MEDICAL_URL, HOME_URL, SITE_SCOPE } from "@/lib/site-scope"
 import { useLocale } from "@/i18n/LanguageProvider"
 import { intlLocale, type Locale } from "@/i18n/config"
 
@@ -72,6 +74,7 @@ export function MyOrdersPanel() {
   const router = useRouter()
   const { user, ready } = useAuth()
   const [orders, setOrders] = useState<OrderResponse[] | null>(null)
+  const [referralCode, setReferralCode] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -154,6 +157,21 @@ export function MyOrdersPanel() {
       window.history.replaceState({}, "", next)
     }
   }, [t])
+
+  useEffect(() => {
+    if (!ready || !user) return
+    let cancelled = false
+    apiJson<ReferralSummary>("/referrals/summary")
+      .then((data) => {
+        if (!cancelled) setReferralCode(data.code)
+      })
+      .catch(() => {
+        if (!cancelled) setReferralCode(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [ready, user])
 
   useEffect(() => {
     if (!ready || !user) return
@@ -426,6 +444,47 @@ export function MyOrdersPanel() {
   const filteredOrders =
     orders?.filter((order) => filterStatus === 0 || order.status === filterStatus) ?? []
 
+  const recentPaidOrder = orders?.find((order) => [2, 3, 4].includes(order.status))
+  const referralOrigin =
+    SITE_SCOPE === "portal"
+      ? recentPaidOrder?.salesChannel === "home"
+        ? HOME_URL
+        : MEDICAL_URL
+      : ""
+  const purchaseShareUrl = referralCode
+    ? `${referralOrigin}/zh/referral/?ref=${encodeURIComponent(referralCode)}`
+    : ""
+
+  const sharePurchase = async () => {
+    if (!purchaseShareUrl) return
+    const url = new URL(purchaseShareUrl, window.location.origin).toString()
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: t("referral.shareTitle"),
+          text: t("referral.purchaseShareText"),
+          url,
+        })
+      } catch {
+        // Share sheet dismissed.
+      }
+    } else {
+      try {
+        await navigator.clipboard.writeText(url)
+      } catch {
+        const input = document.createElement("textarea")
+        input.value = url
+        input.style.position = "fixed"
+        input.style.opacity = "0"
+        document.body.appendChild(input)
+        input.select()
+        document.execCommand("copy")
+        input.remove()
+      }
+      setNotice(t("referral.copied"))
+    }
+  }
+
   if (!ready || !user) {
     return (
       <div className="flex min-h-[50vh] items-center justify-center text-sm text-ikea-muted">
@@ -453,6 +512,23 @@ export function MyOrdersPanel() {
           <div className="mt-6 rounded border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">
             {error}
           </div>
+        ) : null}
+
+        {referralCode && recentPaidOrder ? (
+          <section className="mt-6 rounded-lg border border-ikea-gray-200 bg-white p-6">
+            <h2 className="text-lg font-bold">{t("referral.purchaseShareTitle")}</h2>
+            <p className="mt-2 text-sm text-ikea-muted">{t("referral.purchaseRule")}</p>
+            <button
+              type="button"
+              onClick={() => void sharePurchase()}
+              className="i-btn i-btn--primary mt-4 h-11 px-6 text-sm font-bold text-white"
+            >
+              {t("referral.shareNow")}
+            </button>
+            <div className="mt-6 max-w-sm">
+              <ReferralQrCode key={purchaseShareUrl} url={purchaseShareUrl} />
+            </div>
+          </section>
         ) : null}
 
         <div className="mt-6 flex border-b border-ikea-gray-200">

@@ -55,6 +55,7 @@ public class OrderService {
   private final MarketingService marketingService;
   private final ExperienceVoucherService experienceVoucherService;
   private final ShippingService shippingService;
+  private final ReferralService referralService;
 
   public OrderService(
       OrderMapper orderMapper,
@@ -66,7 +67,8 @@ public class OrderService {
       OmsProductSyncService omsProductSyncService,
       MarketingService marketingService,
       ExperienceVoucherService experienceVoucherService,
-      ShippingService shippingService) {
+      ShippingService shippingService,
+      ReferralService referralService) {
     this.orderMapper = orderMapper;
     this.orderItemMapper = orderItemMapper;
     this.dataStore = dataStore;
@@ -77,6 +79,7 @@ public class OrderService {
     this.marketingService = marketingService;
     this.experienceVoucherService = experienceVoucherService;
     this.shippingService = shippingService;
+    this.referralService = referralService;
   }
 
   @Transactional
@@ -117,15 +120,20 @@ public class OrderService {
     // 配送费由服务器的 J&T 报价配置决定，绝不信任客户端传入金额。
     BigDecimal deliveryFee = shippingService.standardDeliveryFee();
     String orderNo = generateOrderNo();
+    Long referralInviterId = request.referralCode() == null || request.referralCode().isBlank()
+        ? null : referralService.eligibleInviter(request.referralCode(), userId);
+    BigDecimal referralDiscount = referralInviterId == null
+        ? BigDecimal.ZERO.setScale(2)
+        : subtotal.multiply(new BigDecimal("0.05")).setScale(2, RoundingMode.DOWN);
     RedemptionResponse redemption =
         marketingService.applyOrder(
             userId,
             request.couponCode(),
             request.usePoints(),
             request.useBalance(),
-            subtotal,
+            subtotal.subtract(referralDiscount),
             orderNo);
-    BigDecimal discountAmount = redemption.totalDiscount();
+    BigDecimal discountAmount = referralDiscount.add(redemption.totalDiscount());
     BigDecimal totalAmount = subtotal.add(deliveryFee).subtract(discountAmount);
     if (totalAmount.signum() < 0) {
       totalAmount = BigDecimal.ZERO;
@@ -142,8 +150,10 @@ public class OrderService {
     order.setTotalAmount(normalizeMoney(totalAmount));
     order.setDiscountAmount(normalizeMoney(discountAmount));
     order.setCouponCode(trimToNull(request.couponCode()));
-    order.setUsedPoints(request.usePoints() == null ? 0 : Math.max(0, request.usePoints()));
-    order.setUsedBalance(normalizeMoney(request.useBalance()));
+    order.setUsedPoints(redemption.pointDiscount().movePointRight(2).intValueExact());
+    order.setUsedBalance(redemption.balanceUsed());
+    order.setReferralInviterId(referralInviterId);
+    order.setReferralDiscount(referralDiscount);
     if (request.customer() != null) {
       order.setCustomer(trimToNull(request.customer()));
     }
@@ -324,7 +334,8 @@ public class OrderService {
             Wrappers.lambdaUpdate(Order.class)
                 .eq(Order::getOrderNo, orderNo)
                 .eq(Order::getStatus, OrderStatus.PENDING_PAYMENT.code())
-                .set(Order::getStatus, OrderStatus.PENDING_SHIPMENT.code()));
+                .set(Order::getStatus, OrderStatus.PENDING_SHIPMENT.code())
+                .set(Order::getPaidAt, LocalDateTime.now(ZoneOffset.UTC)));
     if (transitioned != 1) {
       Order current =
           orderMapper.selectOne(

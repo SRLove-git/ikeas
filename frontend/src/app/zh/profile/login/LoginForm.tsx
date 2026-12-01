@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next"
 import { useAuth } from "@/lib/auth"
 import { apiJson, requestSsoCode } from "@/lib/api"
 import { HOME_URL, MEDICAL_URL } from "@/lib/site-scope"
-import { clearReferralCode, getReferralCode } from "@/lib/referral"
+import { getReferralCode, saveReferralCode } from "@/lib/referral"
 
 type AuthMode = "login" | "register" | "forgotPassword"
 
@@ -173,6 +173,8 @@ export function LoginForm() {
 
     setError(null)
     setSubmitting(true)
+    const linkReferral = new URLSearchParams(window.location.search).get("ref")
+    if (linkReferral) saveReferralCode(linkReferral)
     const referralCode = getReferralCode() ?? undefined
 
     try {
@@ -218,7 +220,6 @@ export function LoginForm() {
         })
       }
 
-      clearReferralCode()
       setSubmitted(true)
       await completeAuthentication()
     } catch (ex) {

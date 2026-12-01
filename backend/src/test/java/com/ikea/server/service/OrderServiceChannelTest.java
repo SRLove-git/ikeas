@@ -73,7 +73,8 @@ class OrderServiceChannelTest {
             mock(OmsProductSyncService.class),
             marketingService,
             mock(ExperienceVoucherService.class),
-            new ShippingService("J&T Express Singapore", "EXPRESS", "4.90"));
+            new ShippingService("J&T Express Singapore", "EXPRESS", "4.90"),
+            mock(ReferralService.class));
   }
 
   @Test
@@ -167,7 +168,8 @@ class OrderServiceChannelTest {
         null,
         null,
         null,
-        siteScope);
+        siteScope,
+        null);
   }
 
   private static Product product(String id) {

@@ -407,11 +407,13 @@ public class MarketingService {
       if (account.getPoints() < requestedPoints) {
         throw new IllegalArgumentException("积分不足");
       }
-      pointDiscount = BigDecimal.valueOf(requestedPoints)
-          .multiply(new BigDecimal("0.01"))
-          .min(remaining);
-      account.setPoints(account.getPoints() - requestedPoints);
-      pointLogMapper.insert(pointLog(userId, -requestedPoints, "order", "下单抵扣 " + orderNo));
+      int redeemedPoints = Math.min(
+          requestedPoints, remaining.movePointRight(2).setScale(0, RoundingMode.DOWN).intValueExact());
+      pointDiscount = BigDecimal.valueOf(redeemedPoints).movePointLeft(2);
+      if (redeemedPoints > 0) {
+        account.setPoints(account.getPoints() - redeemedPoints);
+        pointLogMapper.insert(pointLog(userId, -redeemedPoints, "order", "下单抵扣 " + orderNo));
+      }
     }
 
     remaining = remaining.subtract(pointDiscount);

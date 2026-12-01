@@ -16,4 +16,5 @@ public record CreateOrderRequest(
     String couponCode,
     Integer usePoints,
     BigDecimal useBalance,
-    String siteScope) {}
+    String siteScope,
+    @Size(max = 32) String referralCode) {}

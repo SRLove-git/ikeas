@@ -18,7 +18,9 @@ export default async function LoginPage({
       typeof rawReturn === "string" && rawReturn.startsWith("/") && !rawReturn.startsWith("//")
         ? rawReturn
         : "/zh/profile/"
-    redirect(loginUrl(returnPath))
+    const referralCode = typeof params.ref === "string" ? params.ref : ""
+    const target = loginUrl(returnPath)
+    redirect(referralCode ? `${target}&ref=${encodeURIComponent(referralCode)}` : target)
   }
   return <LoginForm />
 }

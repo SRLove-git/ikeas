@@ -5,7 +5,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useTranslation } from "react-i18next"
 import { useAuth } from "@/lib/auth"
-import { apiJson } from "@/lib/api"
+import { apiJson, type ReferralSummary } from "@/lib/api"
 import { CartIcon, CompassIcon, GiftIcon, HeartIcon, HomeIcon, TruckIcon } from "@/components/icons"
 import { Breadcrumbs } from "@/components/Breadcrumbs"
 import { SITE_SCOPE } from "@/lib/site-scope"
@@ -94,6 +94,7 @@ export function ProfilePanel() {
   const [membershipEmail, setMembershipEmail] = useState("")
   const [membershipConsent, setMembershipConsent] = useState(false)
   const [membershipNotice, setMembershipNotice] = useState<string | null>(null)
+  const [referralSummary, setReferralSummary] = useState<ReferralSummary | null>(null)
   const [marketing, setMarketing] = useState<MarketingAccount | null>(null)
 
   useEffect(() => {
@@ -118,6 +119,21 @@ export function ProfilePanel() {
       })
       .catch(() => {
         if (!cancelled) setMarketing(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [ready, user])
+
+  useEffect(() => {
+    if (!ready || !user) return
+    let cancelled = false
+    apiJson<ReferralSummary>("/referrals/summary")
+      .then((data) => {
+        if (!cancelled) setReferralSummary(data)
+      })
+      .catch(() => {
+        if (!cancelled) setReferralSummary(null)
       })
     return () => {
       cancelled = true
@@ -189,6 +205,30 @@ export function ProfilePanel() {
               </div>
               <div className="text-right">
                 <p className="text-xs text-ikea-muted">{t("profile.rechargeClosed")}</p>
+              </div>
+            </div>
+          </section>
+        ) : null}
+
+        {referralSummary ? (
+          <section className="mt-6 rounded-lg border border-ikea-gray-200 p-6">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <h2 className="font-bold">{t("referral.purchaseStatsTitle")}</h2>
+              <Link
+                href="/zh/profile/referral/"
+                className="text-sm font-bold text-ikea-blue hover:underline"
+              >
+                {t("referral.shareNow")}
+              </Link>
+            </div>
+            <div className="mt-4 grid grid-cols-2 gap-4">
+              <div>
+                <p className="text-2xl font-bold">{referralSummary.completedOrderCount}</p>
+                <p className="text-sm text-ikea-muted">{t("referral.completedOrders")}</p>
+              </div>
+              <div>
+                <p className="text-2xl font-bold">{referralSummary.earnedOrderPoints}</p>
+                <p className="text-sm text-ikea-muted">{t("referral.earnedOrderPoints")}</p>
               </div>
             </div>
           </section>

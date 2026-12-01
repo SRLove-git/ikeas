@@ -47,6 +47,7 @@ class ReferralServiceTest {
         new ReferralService(
             referralMapper,
             referralRewardMapper,
+            mock(com.ikea.server.mapper.ReferralOrderRewardMapper.class),
             couponMapper,
             userCouponMapper,
             userService,
