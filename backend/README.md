@@ -1,11 +1,10 @@
-# ikea-server
+# BUZUD storefront API
 
-This website's backend, built with **Java 21 + Spring Boot 3.5**. It serves the
-same crawled IKEA China data the Next.js frontend uses (categories, products,
-content pages, homepage sections, menus) through a REST API, and implements the
-site's interactive features: **login/register (SMS + password)**, **shopping
-bag**, **favorites**, and the **customer-service chat**. It can also serve the
-repo's `public/` assets.
+This Java 21 and Spring Boot 3.5 service backs medical-sg.com, home-sg.com and
+life-sg.com. It provides the shared catalogue, accounts, carts, orders,
+payments, referrals and customer-support API. PostgreSQL stores business data;
+Flyway manages schema changes. The Maven artifact remains `ikea-server` for
+compatibility with the existing Dockerfile and release process.
 
 ## Requirements
 
@@ -43,31 +42,24 @@ IKEA_STATIC_PUBLIC_DIR=../frontend/public java -jar target/ikea-server-0.1.0.jar
 
 ## Configuration (environment variables)
 
-| Variable                 | Default                                               | Description                                                                              |
-| ------------------------ | ----------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `SERVER_PORT`            | `8080`                                                | HTTP port                                                                                |
-| `CORS_ALLOWED_ORIGINS`   | Localhost plus `https://life-sg.com` and `https://www.life-sg.com` | Comma-separated allowed origins                                              |
-| `IKEA_STATIC_PUBLIC_DIR` | _(empty)_                                             | Path to the repo's `public/` dir to serve static assets                                  |
-| `IKEA_JWT_SECRET`        | `change-me-to-a-long-random-secret-at-least-32-bytes` | HMAC secret used to sign access JWTs. Set a long random value outside local development. |
-| `IKEA_ACCESS_TOKEN_TTL`  | `900`                                                 | Access-token lifetime in seconds                                                         |
-| `IKEA_REFRESH_TOKEN_TTL` | `2592000`                                             | Refresh-token lifetime in seconds                                                        |
-| `IKEA_MAIL_HOST`         | _(empty)_                                             | SMTP host used to send registration email codes; empty = return `devCode` in the API     |
-| `IKEA_MAIL_PORT`         | `587`                                                 | SMTP port                                                                                 |
-| `IKEA_MAIL_USERNAME`     | `no-reply@mail.life-sg.com`                           | SMTP username                                                                             |
-| `IKEA_MAIL_PASSWORD`     | _(empty)_                                             | SMTP password                                                                             |
-| `IKEA_MAIL_FROM`         | `CHUNG YIP <no-reply@mail.life-sg.com>`                | Sender address for registration email codes                                               |
-| `BUZUD_MARKETING_PUBLIC_BASE_URL` | `https://life-sg.com`                      | Public frontend URL encoded into coupon QR codes                                         |
+| Variable                          | Default                                               | Description                                                                              |
+| --------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `SERVER_PORT`                     | `8080`                                                | HTTP port                                                                                |
+| `CORS_ALLOWED_ORIGINS`            | Localhost and the three storefront domains            | Comma-separated allowed origins                                                          |
+| `IKEA_STATIC_PUBLIC_DIR`          | _(empty)_                                             | Path to the repo's `public/` dir to serve static assets                                  |
+| `IKEA_JWT_SECRET`                 | `change-me-to-a-long-random-secret-at-least-32-bytes` | HMAC secret used to sign access JWTs. Set a long random value outside local development. |
+| `IKEA_ACCESS_TOKEN_TTL`           | `900`                                                 | Access-token lifetime in seconds                                                         |
+| `IKEA_REFRESH_TOKEN_TTL`          | `2592000`                                             | Refresh-token lifetime in seconds                                                        |
+| `spring.mail.host`                | `smtpdm.aliyun.com`                                   | SMTP host in `application.yml`                                                           |
+| `spring.mail.port`                | `465`                                                 | SMTP SSL port in `application.yml`                                                       |
+| `IKEA_MAIL_USERNAME`              | `no-reply@mail.life-sg.com`                           | SMTP username                                                                            |
+| `IKEA_MAIL_PASSWORD`              | _(empty)_                                             | SMTP password                                                                            |
+| `IKEA_MAIL_FROM`                  | `CHUNG YIP <no-reply@mail.life-sg.com>`               | Sender address for registration email codes                                              |
+| `BUZUD_MARKETING_PUBLIC_BASE_URL` | `https://life-sg.com`                                 | Public frontend URL encoded into coupon QR codes                                         |
 
-### Demo account
-
-The server seeds one account on startup:
-
-- Account: `demo@ikea.cn`
-- Password: `123456`
-
-Registration requires an email verification code. If `IKEA_MAIL_HOST` is not
-configured, the code is returned as `devCode` by `/api/v1/auth/email/send` for
-local development.
+The old public demo account was disabled by Flyway V9. Registration requires
+an email verification code. Configure the mail password for real delivery; use
+an isolated local test setup for development accounts.
 
 ## Data
 
@@ -77,14 +69,16 @@ seed for PostgreSQL:
 - `catalog.json` — catalog + channel categories with products
 - `products/products-part-*.json` — product detail pages
 - `catalog-pages.json` — category landing pages
-- `pages/*.json` — crawled content pages (rooms, ideas, campaigns, ...)
-- `legacy-pages.json` — legacy content pages that fill lookup gaps
+- `pages/*.json` — company, customer-service and legal content pages
+- `legacy-pages.json` — empty compatibility snapshot
 - `homepage.json`, `menu-panels.json`, `menu-categories.json` — homepage & header data
 
-After re-running the frontend data export, regenerate the backend copy with:
+Edit `../frontend/src/data/` and regenerate the backend copy from the
+repository root:
 
 ```bash
 node scripts/export-server-data.mjs
+node scripts/export-server-data.mjs --check
 ```
 
 On startup, Flyway creates the current schema (including `product`,
@@ -207,32 +201,17 @@ each matched product.
 
 ### Auth (Bearer token)
 
-| Endpoint                      | Description                                                                                  |
-| ----------------------------- | -------------------------------------------------------------------------------------------- |
-| `POST /api/v1/auth/email/send`| `{ email }` → sends a registration code (returned as `devCode` without SMTP)                  |
-| `POST /api/v1/auth/login`     | `{ account, password }` → password login by email or username                                |
-| `POST /api/v1/auth/register`  | `{ account, password, email?, emailCode, name?, referralCode? }` → verified registration      |
-| `POST /api/v1/auth/refresh`   | `{ refreshToken }` → rotates the refresh token and returns a new access token                 |
-| `GET /api/v1/auth/me`         | Current user (requires `Authorization: Bearer <token>`)                                      |
-| `POST /api/v1/auth/logout`    | Invalidates the token                                                                         |
+| Endpoint                       | Description                                                                              |
+| ------------------------------ | ---------------------------------------------------------------------------------------- |
+| `POST /api/v1/auth/email/send` | `{ email }` → sends a registration code (returned as `devCode` without SMTP)             |
+| `POST /api/v1/auth/login`      | `{ account, password }` → password login by email or username                            |
+| `POST /api/v1/auth/register`   | `{ account, password, email?, emailCode, name?, referralCode? }` → verified registration |
+| `POST /api/v1/auth/refresh`    | `{ refreshToken }` → rotates the refresh token and returns a new access token            |
+| `GET /api/v1/auth/me`          | Current user (requires `Authorization: Bearer <token>`)                                  |
+| `POST /api/v1/auth/logout`     | Invalidates the token                                                                    |
 
-Successful login/register/SMS-login responses contain:
-
-```json
-{
-  "token": "<jwt access token>",
-  "refreshToken": "<opaque refresh token>",
-  "expiresIn": 900,
-  "tokenType": "Bearer",
-  "user": {
-    "id": "2088261458649227265",
-    "name": "BUZUD 体验用户",
-    "phone": "13800138000",
-    "email": "demo@ikea.cn",
-    "createdAt": "2026-08-14T13:48:24.420759"
-  }
-}
-```
+Successful login and registration responses include `token`, `refreshToken`,
+`expiresIn`, `tokenType` and `user`.
 
 ### Shopping bag & favorites (require auth)
 
@@ -262,14 +241,14 @@ stores the order in PostgreSQL and returns a stable `orderNo`.
 
 ### Customer-service chat
 
-| Endpoint                     | Description                                                              |
-| ---------------------------- | ------------------------------------------------------------------------ |
-| `POST /api/v1/chat/messages` | `{ message }` → canned reply (delivery/returns/stores/membership/prices) |
+| Endpoint                     | Description                            |
+| ---------------------------- | -------------------------------------- |
+| `POST /api/v1/chat/messages` | `{ message }` → customer-support reply |
 
 ## Docker
 
 ```bash
-docker compose up server --build
+docker compose -f deploy/docker-compose.yml up -d --build db buzud-server
 ```
 
-Serves the API on port 8080 and mounts `./public` for static assets.
+Serves the API on port 8080 and mounts `frontend/public` for static assets.

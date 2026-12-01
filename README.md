@@ -1,12 +1,12 @@
-# BUZUD 健康产品商城
+# CHUNG YIP 三站点商城
 
 基于 Next.js 16 + Spring Boot 3.5 的 CHUNG YIP 多品牌商城，2026-11 起拆分为三个域名、共享一套后端与会员体系：
 
-| 域名 | 定位 |
-| --- | --- |
+| 域名             | 定位                              |
+| ---------------- | --------------------------------- |
 | `medical-sg.com` | 医疗健康站（BUZUD 医疗/健康商品） |
-| `home-sg.com` | 家庭生活站（东芝 / 美的家电） |
-| `life-sg.com` | 品牌门户 + 统一登录/会员/订单中心 |
+| `home-sg.com`    | 家庭生活站（东芝 / 美的家电）     |
+| `life-sg.com`    | 品牌门户 + 统一登录/会员/订单中心 |
 
 三站共用 PostgreSQL、订单、支付、库存与 OMS；会员登录由门户统一发起跨站 SSO。完整拆分说明、部署步骤与验收清单见 [`docs/site-split.md`](docs/site-split.md)。商品价格统一以 SGD 显示。
 
@@ -37,7 +37,7 @@ backend/src/main/resources/data/  # 后端数据副本（由导出脚本同步�
 deploy/                           # Docker 与 docker-compose 配置
 scripts/
   update-buzud-menu.py      # 生成 BUZUD 导航菜单
-  export-server-data.mjs    # 前端数据 -> 后端数据
+  export-server-data.mjs    # 前端内容数据 -> 后端种子快照
 docs/项目规范.md              # 项目开发与内容规范（必读）
 ```
 
@@ -53,8 +53,19 @@ npm run dev          # http://localhost:3000
 cd backend && ./mvnw spring-boot:run  # http://localhost:8080
 ```
 
-演示账号：`demo@buzud.com` / `13800138000`，密码 `123456`。
-管理后台：http://localhost:3000/admin/ （默认 `admin / admin123`，可用环境变量覆盖）。
+旧演示账号已停用；本地测试请自行注册测试账号。
+本地门户构建（`NEXT_PUBLIC_SITE_SCOPE=portal`）的管理后台位于 http://localhost:3000/admin/；开发用账号可由环境变量覆盖。
+
+## 源码与生成数据
+
+`frontend/src/data/` 是商品与内容的编辑入口；`backend/src/main/resources/data/` 是后端启动使用的种子快照。修改前端数据后，在仓库根目录执行：
+
+```bash
+node scripts/export-server-data.mjs
+node scripts/export-server-data.mjs --check
+```
+
+`--check` 只比对已导出的文件，不写入数据，并由 CI 执行。线上 CMS 内容保存在数据库和独立挂载目录；仓库中的 JSON 不是线上内容的备份。
 
 ## 本地数据库（PostgreSQL）
 
@@ -98,6 +109,8 @@ npm run typecheck    # TypeScript 检查
 npm run format       # Prettier 自动格式化
 npm run format:check # Prettier 检查
 npm run check        # lint + typecheck + build
+
+cd ../backend && ./mvnw test  # 后端单元测试
 ```
 
 数据变更后同步后端：
