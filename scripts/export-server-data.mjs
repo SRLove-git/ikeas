@@ -1,7 +1,6 @@
-// Exports the frontend's crawled data (TS/JSON) into server/src/main/resources/data
-// so the Spring Boot backend can serve it through its REST API.
+// Exports frontend content into the backend's seed-data snapshot.
 //
-// Usage: node scripts/export-server-data.mjs
+// Usage: node scripts/export-server-data.mjs [--check]
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,22 +8,35 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const srcData = path.join(root, "frontend", "src", "data");
 const outRoot = path.join(root, "backend", "src", "main", "resources", "data");
+const checkOnly = process.argv.includes("--check");
+const outOfSync = [];
+
+if (
+  process.argv.length > 3 ||
+  (process.argv[2] && process.argv[2] !== "--check")
+) {
+  throw new Error("Usage: node scripts/export-server-data.mjs [--check]");
+}
+
+function save(dest, content, label) {
+  if (checkOnly) {
+    if (!fs.existsSync(dest) || !fs.readFileSync(dest).equals(content)) {
+      outOfSync.push(path.relative(root, dest));
+    }
+    return;
+  }
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.writeFileSync(dest, content);
+  console.log(`${label} ${path.relative(root, dest)}`);
+}
 
 function copy(src, dest) {
-  fs.mkdirSync(path.dirname(dest), { recursive: true });
-  fs.copyFileSync(src, dest);
-  console.log(
-    `copied ${path.relative(root, src)} -> ${path.relative(root, dest)}`,
-  );
+  save(dest, fs.readFileSync(src), "copied");
 }
 
 function writeJson(relOut, value) {
   const dest = path.join(outRoot, relOut);
-  fs.mkdirSync(path.dirname(dest), { recursive: true });
-  fs.writeFileSync(dest, JSON.stringify(value));
-  console.log(
-    `exported -> ${path.relative(root, dest)} (${fs.statSync(dest).size} bytes)`,
-  );
+  save(dest, Buffer.from(JSON.stringify(value)), "exported");
 }
 
 function readJson(file) {
@@ -116,4 +128,9 @@ writeJson("products/products-brands.json", [
   ...brandProducts("toshiba", "东芝 Toshiba"),
 ]);
 
-console.log("Done.");
+if (outOfSync.length) {
+  throw new Error(
+    `Backend content snapshot is out of sync:\n${outOfSync.join("\n")}\nRun node scripts/export-server-data.mjs`,
+  );
+}
+console.log(checkOnly ? "Backend content snapshot is in sync." : "Done.");
