@@ -15,8 +15,8 @@ spring:
     password: ${DB_PASSWORD:buzud}
     driver-class-name: org.postgresql.Driver
   mail:
-    host: smtpdm.aliyun.com
-    port: 465
+    host: ${IKEA_MAIL_HOST:smtpdm.aliyun.com}
+    port: ${IKEA_MAIL_PORT:465}
     username: ${IKEA_MAIL_USERNAME:no-reply@mail.life-sg.com}
     password: ${IKEA_MAIL_PASSWORD:}
     default-encoding: UTF-8

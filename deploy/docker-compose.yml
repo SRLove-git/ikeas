@@ -159,6 +159,8 @@ services:
       - DB_USER=buzud
       - DB_PASSWORD=${DB_PASSWORD:-buzud}
       - IKEA_JWT_SECRET=${IKEA_JWT_SECRET:-change-me-to-a-long-random-secret-at-least-32-bytes}
+      - IKEA_MAIL_HOST=${IKEA_MAIL_HOST-smtpdm.aliyun.com}
+      - IKEA_MAIL_PORT=${IKEA_MAIL_PORT:-465}
       - IKEA_MAIL_USERNAME=${IKEA_MAIL_USERNAME:-no-reply@mail.life-sg.com}
       - IKEA_MAIL_PASSWORD=${IKEA_MAIL_PASSWORD:-}
       - 'IKEA_MAIL_FROM=${IKEA_MAIL_FROM:-CHUNG YIP <no-reply@mail.life-sg.com>}'

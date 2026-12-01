@@ -51,11 +51,11 @@ IKEA_STATIC_PUBLIC_DIR=../frontend/public java -jar target/ikea-server-0.1.0.jar
 | `IKEA_JWT_SECRET`        | `change-me-to-a-long-random-secret-at-least-32-bytes` | HMAC secret used to sign access JWTs. Set a long random value outside local development. |
 | `IKEA_ACCESS_TOKEN_TTL`  | `900`                                                 | Access-token lifetime in seconds                                                         |
 | `IKEA_REFRESH_TOKEN_TTL` | `2592000`                                             | Refresh-token lifetime in seconds                                                        |
-| `IKEA_MAIL_HOST`         | _(empty)_                                             | SMTP host used to send registration email codes; empty = return `devCode` in the API     |
-| `IKEA_MAIL_PORT`         | `587`                                                 | SMTP port                                                                                 |
+| `IKEA_MAIL_HOST`         | `smtpdm.aliyun.com`                                    | SMTP host; set to the server shown in the new sender account's settings when switching   |
+| `IKEA_MAIL_PORT`         | `465`                                                 | SMTP port (SSL)                                                                           |
 | `IKEA_MAIL_USERNAME`     | `no-reply@mail.life-sg.com`                           | SMTP username                                                                             |
 | `IKEA_MAIL_PASSWORD`     | _(empty)_                                             | SMTP password                                                                             |
-| `IKEA_MAIL_FROM`         | `CHUNG YIP <no-reply@mail.life-sg.com>`                | Sender address for registration email codes                                               |
+| `IKEA_MAIL_FROM`         | `CHUNG YIP <no-reply@mail.life-sg.com>`                | Sender address for outgoing emails                                                        |
 | `BUZUD_MARKETING_PUBLIC_BASE_URL` | `https://life-sg.com`                      | Public frontend URL encoded into coupon QR codes                                         |
 
 ### Demo account
@@ -65,9 +65,17 @@ The server seeds one account on startup:
 - Account: `demo@ikea.cn`
 - Password: `123456`
 
-Registration requires an email verification code. If `IKEA_MAIL_HOST` is not
-configured, the code is returned as `devCode` by `/api/v1/auth/email/send` for
-local development.
+Registration requires an email verification code. The sending address must be
+authorized by the configured SMTP provider, and its SMTP password must be set
+as `IKEA_MAIL_PASSWORD` before sending emails. For local development, set
+`IKEA_MAIL_HOST` to an empty string to return `devCode` from
+`/api/v1/auth/email/send`.
+
+To switch to `no-reply@chungyip.com`, set `IKEA_MAIL_HOST` to the SMTP server
+shown in that Zoho account's settings, set `IKEA_MAIL_USERNAME` and
+`IKEA_MAIL_FROM` to the new address, and supply its valid application password.
+Until then, keep the existing production `IKEA_MAIL_USERNAME`, `IKEA_MAIL_FROM`,
+and `IKEA_MAIL_PASSWORD` together with the default Aliyun host.
 
 ## Data
 
