@@ -13,6 +13,8 @@ public final class ReferralDtos {
       int issuedCouponCount,
       int nextMilestone,
       int progress,
+      int completedOrderCount,
+      int earnedOrderPoints,
       List<ReferralRewardView> rewards) {}
 
   public record ReferralRewardView(

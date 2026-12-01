@@ -61,7 +61,8 @@ class OrderServiceOmsPriceTest {
             productSync,
             mock(MarketingService.class),
             mock(ExperienceVoucherService.class),
-            new ShippingService("J&T Express Singapore", "EXPRESS", "4.90"));
+            new ShippingService("J&T Express Singapore", "EXPRESS", "4.90"),
+            mock(ReferralService.class));
     CreateOrderRequest request =
         new CreateOrderRequest(
             List.of(new CreateOrderItemRequest("P1", 1)),
@@ -71,6 +72,7 @@ class OrderServiceOmsPriceTest {
             "81234567",
             "Singapore",
             "",
+            null,
             null,
             null,
             null,

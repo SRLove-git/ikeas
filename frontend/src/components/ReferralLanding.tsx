@@ -4,11 +4,19 @@ import { useEffect, useState } from "react"
 import Link from "next/link"
 import { useTranslation } from "react-i18next"
 import { GiftIcon } from "@/components/icons"
-import { saveReferralCode } from "@/lib/referral"
+import { getReferralCode, saveReferralCode } from "@/lib/referral"
+import { MEDICAL_URL, SITE_SCOPE } from "@/lib/site-scope"
 
 export function ReferralLanding() {
   const { t } = useTranslation()
   const [code, setCode] = useState<string | null>(null)
+  const loginHref = code
+    ? `/zh/profile/login/?ref=${encodeURIComponent(code)}`
+    : "/zh/profile/login/"
+  const browseHref =
+    SITE_SCOPE === "portal"
+      ? `${MEDICAL_URL}/zh/referral/${code ? `?ref=${encodeURIComponent(code)}` : ""}`
+      : "/zh/all-products/"
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
@@ -16,7 +24,7 @@ export function ReferralLanding() {
     const trimmed = ref.trim()
     if (trimmed) {
       saveReferralCode(trimmed)
-      const timer = window.setTimeout(() => setCode(trimmed), 0)
+      const timer = window.setTimeout(() => setCode(getReferralCode()), 0)
       return () => window.clearTimeout(timer)
     }
   }, [])
@@ -33,13 +41,13 @@ export function ReferralLanding() {
         </p>
         <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
           <Link
-            href="/zh/profile/login/"
+            href={loginHref}
             className="i-btn i-btn--primary flex h-11 items-center justify-center px-8 text-sm font-bold text-white"
           >
             {t("referral.landingLogin")}
           </Link>
           <Link
-            href="/zh/all-products/"
+            href={browseHref}
             className="i-btn i-btn--secondary flex h-11 items-center justify-center px-8 text-sm font-bold"
           >
             {t("referral.landingBrowse")}

@@ -6,9 +6,11 @@ import { useRouter } from "next/navigation"
 import { useTranslation } from "react-i18next"
 import { Breadcrumbs } from "@/components/Breadcrumbs"
 import { GiftIcon } from "@/components/icons"
+import { ReferralQrCode } from "@/components/ReferralQrCode"
 import { useAuth } from "@/lib/auth"
 import { API_BASE, apiJson, getToken, type ReferralSummary } from "@/lib/api"
 import { formatPrice } from "@/lib/catalog-format"
+import { MEDICAL_URL, SITE_SCOPE } from "@/lib/site-scope"
 
 interface PointsVoucher {
   id: string
@@ -74,7 +76,9 @@ export function ReferralPanel() {
     )
   }
 
-  const shareUrl = summary ? `/zh/referral/?ref=${encodeURIComponent(summary.code)}` : ""
+  const shareUrl = summary
+    ? `${SITE_SCOPE === "portal" ? MEDICAL_URL : ""}/zh/referral/?ref=${encodeURIComponent(summary.code)}`
+    : ""
   const progress =
     summary && summary.referralCount > 0 && summary.progress === 0 ? 5 : (summary?.progress ?? 0)
   const progressPercent = Math.min(100, Math.round((progress / 5) * 100))
@@ -84,8 +88,9 @@ export function ReferralPanel() {
 
   const copyLink = async () => {
     if (!shareUrl) return
-    const absoluteShareUrl =
-      typeof window === "undefined" ? shareUrl : `${window.location.origin}${shareUrl}`
+    const absoluteShareUrl = shareUrl.startsWith("http")
+      ? shareUrl
+      : `${window.location.origin}${shareUrl}`
     try {
       await navigator.clipboard.writeText(absoluteShareUrl)
       setCopied(true)
@@ -127,8 +132,9 @@ export function ReferralPanel() {
 
   const share = async () => {
     if (!shareUrl) return
-    const absoluteShareUrl =
-      typeof window === "undefined" ? shareUrl : `${window.location.origin}${shareUrl}`
+    const absoluteShareUrl = shareUrl.startsWith("http")
+      ? shareUrl
+      : `${window.location.origin}${shareUrl}`
     if (navigator.share) {
       try {
         await navigator.share({
@@ -209,6 +215,9 @@ export function ReferralPanel() {
                   >
                     {t("referral.shareNow")}
                   </button>
+                  <div className="mt-6">
+                    <ReferralQrCode key={shareUrl} url={shareUrl} />
+                  </div>
                 </div>
 
                 <div>
@@ -222,6 +231,26 @@ export function ReferralPanel() {
               </div>
 
               <aside className="space-y-6">
+                <div className="rounded-lg border border-ikea-gray-200 p-6">
+                  <p className="text-sm font-bold">{t("referral.purchaseStatsTitle")}</p>
+                  <div className="mt-4 grid grid-cols-2 gap-3">
+                    <div>
+                      <p className="text-3xl font-bold text-ikea-blue">
+                        {summary.completedOrderCount}
+                      </p>
+                      <p className="text-xs text-ikea-muted">{t("referral.completedOrders")}</p>
+                    </div>
+                    <div>
+                      <p className="text-3xl font-bold text-ikea-blue">
+                        {summary.earnedOrderPoints}
+                      </p>
+                      <p className="text-xs text-ikea-muted">{t("referral.earnedOrderPoints")}</p>
+                    </div>
+                  </div>
+                  <p className="mt-4 text-xs leading-5 text-ikea-muted">
+                    {t("referral.purchaseRule")}
+                  </p>
+                </div>
                 <div className="rounded-lg border border-ikea-gray-200 p-6">
                   <p className="text-sm font-bold">{t("referral.progressTitle")}</p>
                   <p className="mt-2 text-3xl font-bold text-ikea-blue">{summary.referralCount}</p>

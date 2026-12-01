@@ -203,6 +203,8 @@ export interface ReferralSummary {
   issuedCouponCount: number
   nextMilestone: number
   progress: number
+  completedOrderCount: number
+  earnedOrderPoints: number
   rewards: ReferralRewardView[]
 }
 

@@ -29,6 +29,9 @@ public class Order {
   private String couponCode;
   private Integer usedPoints;
   private BigDecimal usedBalance;
+  private Long referralInviterId;
+  private BigDecimal referralDiscount;
+  private LocalDateTime paidAt;
   private String customer;
   private String phone;
   private String address;
@@ -149,6 +152,13 @@ public class Order {
   public void setUsedBalance(BigDecimal usedBalance) {
     this.usedBalance = usedBalance;
   }
+
+  public Long getReferralInviterId() { return referralInviterId; }
+  public void setReferralInviterId(Long referralInviterId) { this.referralInviterId = referralInviterId; }
+  public BigDecimal getReferralDiscount() { return referralDiscount; }
+  public void setReferralDiscount(BigDecimal referralDiscount) { this.referralDiscount = referralDiscount; }
+  public LocalDateTime getPaidAt() { return paidAt; }
+  public void setPaidAt(LocalDateTime paidAt) { this.paidAt = paidAt; }
 
   public String getCustomer() {
     return customer;

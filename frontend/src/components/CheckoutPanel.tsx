@@ -17,6 +17,7 @@ import {
 import { useShippingQuote } from "@/hooks/useShippingQuote"
 import { PAYMENT_METHODS, type PaymentMethodId } from "@/lib/payment-methods"
 import { SITE_SCOPE } from "@/lib/site-scope"
+import { getReferralCode } from "@/lib/referral"
 
 interface CouponView {
   id: number
@@ -46,6 +47,7 @@ export function CheckoutPanel() {
   const [marketing, setMarketing] = useState<MarketingAccount | null>(null)
   const [usePoints, setUsePoints] = useState(0)
   const [useBalance, setUseBalance] = useState(0)
+  const [referralCode, setReferralCode] = useState<string | null>(null)
   const [form, setForm] = useState({
     customer: "",
     phone: "",
@@ -143,6 +145,23 @@ export function CheckoutPanel() {
 
   useEffect(() => {
     if (!ready || !user) return
+    const code = getReferralCode()
+    if (!code) return
+    let cancelled = false
+    apiJson<{ eligible: boolean }>(`/referrals/offer?code=${encodeURIComponent(code)}`)
+      .then((offer) => {
+        if (!cancelled) setReferralCode(offer.eligible ? code : null)
+      })
+      .catch(() => {
+        if (!cancelled) setReferralCode(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [ready, user])
+
+  useEffect(() => {
+    if (!ready || !user) return
     let cancelled = false
     setPaymentLoading(true)
     apiJson<PaymentOptions>("/payment/options")
@@ -171,9 +190,12 @@ export function CheckoutPanel() {
   const subtotal = items.reduce((sum, item) => sum + (item.product.price ?? 0) * item.quantity, 0)
   const totalQuantity = items.reduce((sum, item) => sum + item.quantity, 0)
   const hasUnavailable = items.some((item) => item.sellable === false)
+  const referralDiscount = referralCode ? Math.floor(Math.round(subtotal * 100) * 0.05) / 100 : 0
   const pointDiscount = Math.min(usePoints, marketing?.points ?? 0) * 0.01
   const balanceUsed = Math.max(0, Math.min(useBalance, marketing?.balance ?? 0))
-  const discount = Math.max(0, Math.min(subtotal, pointDiscount + balanceUsed))
+  const discount =
+    referralDiscount +
+    Math.max(0, Math.min(subtotal - referralDiscount, pointDiscount + balanceUsed))
   const deliveryFee = shipping.quote?.deliveryFee ?? 0
   const total = subtotal + deliveryFee - discount
 
@@ -226,6 +248,7 @@ export function CheckoutPanel() {
           siteScope: SITE_SCOPE,
           usePoints,
           useBalance,
+          referralCode,
           customer: form.customer.trim(),
           phone: form.phone.trim(),
           address: `${form.postalCode.trim()} ${form.detail.trim()}`,
@@ -515,6 +538,12 @@ export function CheckoutPanel() {
                 ) : null}
 
                 <div className="mt-6 space-y-2 border-t border-ikea-gray-200 pt-4 text-sm">
+                  {referralCode ? (
+                    <div className="flex justify-between text-ikea-blue">
+                      <span>{t("checkout.referralDiscount")}</span>
+                      <span>-{formatPrice(referralDiscount)}</span>
+                    </div>
+                  ) : null}
                   <div className="flex justify-between">
                     <span className="text-ikea-muted">{t("checkout.subtotal")}</span>
                     <span>{formatPrice(subtotal)}</span>

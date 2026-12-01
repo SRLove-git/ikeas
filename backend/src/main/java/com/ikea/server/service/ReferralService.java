@@ -10,6 +10,7 @@ import com.ikea.server.entity.ReferralReward;
 import com.ikea.server.entity.UserCoupon;
 import com.ikea.server.mapper.CouponMapper;
 import com.ikea.server.mapper.ReferralMapper;
+import com.ikea.server.mapper.ReferralOrderRewardMapper;
 import com.ikea.server.mapper.ReferralRewardMapper;
 import com.ikea.server.mapper.UserCouponMapper;
 import java.time.LocalDateTime;
@@ -30,6 +31,7 @@ public class ReferralService {
 
   private final ReferralMapper referralMapper;
   private final ReferralRewardMapper referralRewardMapper;
+  private final ReferralOrderRewardMapper referralOrderRewardMapper;
   private final CouponMapper couponMapper;
   private final UserCouponMapper userCouponMapper;
   private final UserService userService;
@@ -38,12 +40,14 @@ public class ReferralService {
   public ReferralService(
       ReferralMapper referralMapper,
       ReferralRewardMapper referralRewardMapper,
+      ReferralOrderRewardMapper referralOrderRewardMapper,
       CouponMapper couponMapper,
       UserCouponMapper userCouponMapper,
       UserService userService,
       ExperienceVoucherService experienceVoucherService) {
     this.referralMapper = referralMapper;
     this.referralRewardMapper = referralRewardMapper;
+    this.referralOrderRewardMapper = referralOrderRewardMapper;
     this.couponMapper = couponMapper;
     this.userCouponMapper = userCouponMapper;
     this.userService = userService;
@@ -55,6 +59,16 @@ public class ReferralService {
       throw new IllegalArgumentException("用户不存在");
     }
     return "BUZUD" + userId;
+  }
+
+  /** Returns the active sharer for a purchase, or null for a missing, invalid or self link. */
+  public Long eligibleInviter(String rawCode, Long buyerId) {
+    Long inviterId = decodeReferralCode(rawCode);
+    if (inviterId == null || inviterId.equals(buyerId)) {
+      return null;
+    }
+    AppUser inviter = userService.findById(inviterId).orElse(null);
+    return userService.isActive(inviter) ? inviterId : null;
   }
 
   /**
@@ -107,6 +121,8 @@ public class ReferralService {
         issuedCouponCount,
         nextMilestone,
         progress,
+        referralOrderRewardMapper.countOrders(userId),
+        referralOrderRewardMapper.totalPoints(userId),
         rewards);
   }
 

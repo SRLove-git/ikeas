@@ -2,7 +2,9 @@ package com.ikea.server.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.ikea.server.data.CartStore;
@@ -31,6 +33,7 @@ class OrderServiceShippingTest {
     DataStore dataStore = mock(DataStore.class);
     OmsChannel omsChannel = mock(OmsChannel.class);
     MarketingService marketingService = mock(MarketingService.class);
+    ReferralService referralService = mock(ReferralService.class);
     ShippingService shippingService =
         new ShippingService("J&T Express Singapore", "EXPRESS", "4.90");
     Product product =
@@ -73,7 +76,8 @@ class OrderServiceShippingTest {
             mock(OmsProductSyncService.class),
             marketingService,
             mock(ExperienceVoucherService.class),
-            shippingService);
+            shippingService,
+            referralService);
     CreateOrderRequest request =
         new CreateOrderRequest(
             List.of(new CreateOrderItemRequest("P1", 1)),
@@ -86,11 +90,20 @@ class OrderServiceShippingTest {
             null,
             null,
             null,
+            null,
             null);
 
     var response = service.create(1L, request);
 
     assertEquals(new BigDecimal("4.90"), response.deliveryFee());
     assertEquals(new BigDecimal("14.90"), response.totalAmount());
+
+    when(referralService.eligibleInviter("BUZUD10", 1L)).thenReturn(10L);
+    CreateOrderRequest referred = new CreateOrderRequest(
+        request.items(), false, null, "Test User", "81234567", "Singapore", "",
+        null, null, null, null, "BUZUD10");
+    var referredResponse = service.create(1L, referred);
+    assertEquals(new BigDecimal("14.40"), referredResponse.totalAmount());
+    verify(marketingService).applyOrder(eq(1L), any(), any(), any(), eq(new BigDecimal("9.50")), any());
   }
 }
