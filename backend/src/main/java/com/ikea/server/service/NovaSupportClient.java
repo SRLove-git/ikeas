@@ -28,6 +28,8 @@ public class NovaSupportClient {
       this(answer, intent, citations, requiresHuman, requiresConfirmation, null);
     }
   }
+  public record HumanReply(int sequence, String text, String time, String agent_name) {}
+  public record HandoffStatus(String status, String assigned_to, List<HumanReply> replies) {}
   private final ObjectMapper mapper;
   private final String baseUrl;
   private final String secret;
@@ -58,33 +60,51 @@ public class NovaSupportClient {
 
   public Reply answer(String message, String subject, List<Evidence> evidence,
                       String conversationId, Boolean firstTurn, boolean humanReceipts) {
+    var payload = new java.util.LinkedHashMap<String, Object>();
+    payload.put("message", message);
+    payload.put("subject", subject);
+    payload.put("evidence", evidence);
+    payload.put("conversation_id", conversationId);
+    if (firstTurn != null) {
+      payload.put("receipt_version", 1);
+      payload.put("first_turn", firstTurn);
+      if (humanReceipts) payload.put("human_receipts", true);
+    }
+    Reply reply = postSigned("/v1/integrations/buzud/chat", payload, Reply.class);
+    if (reply.answer() == null || reply.answer().isBlank()) {
+      throw new IllegalStateException("Empty AI reply");
+    }
+    return reply;
+  }
+
+  public HandoffStatus handoff(String conversationId, int afterSequence) {
+    var payload = new java.util.LinkedHashMap<String, Object>();
+    payload.put("conversation_id", conversationId);
+    payload.put("after_sequence", Math.max(0, afterSequence));
+    HandoffStatus result = postSigned(
+        "/v1/integrations/buzud/handoff", payload, HandoffStatus.class);
+    return new HandoffStatus(
+        result.status() == null ? "none" : result.status(),
+        result.assigned_to(),
+        result.replies() == null ? List.of() : result.replies());
+  }
+
+  private <T> T postSigned(String path, Map<String, Object> payload, Class<T> responseType) {
     if (secret.isBlank()) throw new IllegalStateException("NOVA AI is not configured");
     try {
-      var payload = new java.util.LinkedHashMap<String, Object>();
-      payload.put("message", message);
-      payload.put("subject", subject);
-      payload.put("evidence", evidence);
-      payload.put("conversation_id", conversationId);
-      if (firstTurn != null) {
-        payload.put("receipt_version", 1);
-        payload.put("first_turn", firstTurn);
-        if (humanReceipts) payload.put("human_receipts", true);
-      }
       String body = mapper.writeValueAsString(payload);
-      var response = sendSigned("/v1/integrations/buzud/chat", body);
+      var response = sendSigned(path, body);
       // Older NOVA servers reject unknown fields before forwarding the question to the model.
       if (response.statusCode() == 422 && payload.remove("human_receipts") != null) {
-        response = sendSigned("/v1/integrations/buzud/chat", mapper.writeValueAsString(payload));
+        response = sendSigned(path, mapper.writeValueAsString(payload));
       }
       if (response.statusCode() == 422 && payload.containsKey("receipt_version")) {
         payload.remove("receipt_version");
         payload.remove("first_turn");
-        response = sendSigned("/v1/integrations/buzud/chat", mapper.writeValueAsString(payload));
+        response = sendSigned(path, mapper.writeValueAsString(payload));
       }
       if (response.statusCode() != 200) throw new IllegalStateException("NOVA upstream unavailable");
-      Reply reply = mapper.readValue(response.body(), Reply.class);
-      if (reply.answer() == null || reply.answer().isBlank()) throw new IllegalStateException("Empty AI reply");
-      return reply;
+      return mapper.readValue(response.body(), responseType);
     } catch (InterruptedException ex) {
       Thread.currentThread().interrupt();
       throw new IllegalStateException("NOVA request interrupted", ex);

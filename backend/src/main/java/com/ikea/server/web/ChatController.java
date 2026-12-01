@@ -18,16 +18,17 @@ import java.util.ArrayList;
 import java.util.Map;
 import java.util.UUID;
 import jakarta.validation.constraints.NotNull;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import java.util.List;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 /** AI support using server-owned knowledge, the current catalogue and customer-scoped orders. */
 @RestController
@@ -150,6 +151,22 @@ public class ChatController {
       }
       chatHistory.record(userId, message.message(), result.reply());
       return result;
+    }
+  }
+
+  @GetMapping("/handoff/{conversationId}")
+  public NovaSupportClient.HandoffStatus handoff(
+      @PathVariable String conversationId,
+      @RequestParam(defaultValue = "0") int afterSequence,
+      HttpServletRequest request) {
+    if (!conversationId.matches(
+        "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}")
+        || afterSequence < 0) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid handoff cursor");
+    }
+    String userId = (String) request.getAttribute(SecurityConstants.USER_ID_ATTRIBUTE);
+    try (ChatRequestGuard.Lease ignored = requestGuard.acquire(userId, clientAddress(request))) {
+      return ai.handoff(conversationId, afterSequence);
     }
   }
 

@@ -147,4 +147,24 @@ class ChatControllerTest {
           new ChatController.ChatMessage(question, null, conversation), new MockHttpServletRequest()).reply());
     }
   }
+
+  @Test void handoffPollReturnsIncrementalHumanReplies() {
+    String conversation = "15c63a6b-4623-4692-9019-d2a5ba6298a2";
+    var expected = new NovaSupportClient.HandoffStatus(
+        "claimed",
+        "客服小诺",
+        List.of(new NovaSupportClient.HumanReply(2, "正在为你核实。", "19:20", "客服小诺")));
+    when(ai.handoff(conversation, 1)).thenReturn(expected);
+
+    var result = controller.handoff(conversation, 1, new MockHttpServletRequest());
+
+    assertEquals(expected, result);
+    verify(ai).handoff(conversation, 1);
+  }
+
+  @Test void handoffPollRejectsInvalidConversationCursor() {
+    assertThrows(org.springframework.web.server.ResponseStatusException.class,
+        () -> controller.handoff("not-a-uuid", 0, new MockHttpServletRequest()));
+    verifyNoInteractions(ai);
+  }
 }
