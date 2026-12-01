@@ -1,9 +1,18 @@
+import { SITE_SCOPE, siteUrl, type SiteScope } from "@/lib/site-scope"
+
 const STORAGE_KEY = "buzud.referralCode"
 const COOKIE_KEY = "buzud_referral_code"
 
 /** 后端生成的邀请码格式为 BUZUD + 数字用户ID，非法或超长的值一律视为无邀请码。 */
 function isValidReferralCode(value: string): boolean {
   return /^BUZUD\d{1,27}$/.test(value)
+}
+
+/** Portal shares the relevant selling site; product sites share themselves. */
+export function referralShareUrl(code: string, salesChannel?: string | null): string {
+  const scope: SiteScope =
+    SITE_SCOPE === "portal" ? (salesChannel === "home" ? "home" : "medical") : SITE_SCOPE
+  return `${siteUrl(scope)}/zh/referral/?ref=${encodeURIComponent(code)}`
 }
 
 export function saveReferralCode(code: string | null): void {

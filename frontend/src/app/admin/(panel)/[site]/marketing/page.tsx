@@ -235,6 +235,8 @@ export default function MarketingPage() {
   useEffect(() => {
     void loadBookings()
     void loadQuota()
+    // Search filters are applied by the buttons below, not on every keystroke.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const createCoupon = async () => {

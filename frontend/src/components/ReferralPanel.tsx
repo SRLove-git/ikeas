@@ -10,7 +10,7 @@ import { ReferralQrCode } from "@/components/ReferralQrCode"
 import { useAuth } from "@/lib/auth"
 import { API_BASE, apiJson, getToken, type ReferralSummary } from "@/lib/api"
 import { formatPrice } from "@/lib/catalog-format"
-import { MEDICAL_URL, SITE_SCOPE } from "@/lib/site-scope"
+import { referralShareUrl } from "@/lib/referral"
 
 interface PointsVoucher {
   id: string
@@ -76,9 +76,7 @@ export function ReferralPanel() {
     )
   }
 
-  const shareUrl = summary
-    ? `${SITE_SCOPE === "portal" ? MEDICAL_URL : ""}/zh/referral/?ref=${encodeURIComponent(summary.code)}`
-    : ""
+  const shareUrl = summary ? referralShareUrl(summary.code) : ""
   const progress =
     summary && summary.referralCount > 0 && summary.progress === 0 ? 5 : (summary?.progress ?? 0)
   const progressPercent = Math.min(100, Math.round((progress / 5) * 100))
@@ -88,15 +86,12 @@ export function ReferralPanel() {
 
   const copyLink = async () => {
     if (!shareUrl) return
-    const absoluteShareUrl = shareUrl.startsWith("http")
-      ? shareUrl
-      : `${window.location.origin}${shareUrl}`
     try {
-      await navigator.clipboard.writeText(absoluteShareUrl)
+      await navigator.clipboard.writeText(shareUrl)
       setCopied(true)
     } catch {
       const textarea = document.createElement("textarea")
-      textarea.value = absoluteShareUrl
+      textarea.value = shareUrl
       textarea.style.position = "fixed"
       textarea.style.opacity = "0"
       document.body.appendChild(textarea)
@@ -132,15 +127,12 @@ export function ReferralPanel() {
 
   const share = async () => {
     if (!shareUrl) return
-    const absoluteShareUrl = shareUrl.startsWith("http")
-      ? shareUrl
-      : `${window.location.origin}${shareUrl}`
     if (navigator.share) {
       try {
         await navigator.share({
           title: t("referral.shareTitle"),
           text: t("referral.shareText"),
-          url: absoluteShareUrl,
+          url: shareUrl,
         })
       } catch {
         // 用户取消分享，无需处理。

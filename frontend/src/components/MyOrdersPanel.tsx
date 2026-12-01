@@ -27,7 +27,8 @@ import {
   PAYMENT_METHODS,
   type PaymentMethodId,
 } from "@/lib/payment-methods"
-import { MEDICAL_URL, HOME_URL, SITE_SCOPE } from "@/lib/site-scope"
+import { SITE_SCOPE } from "@/lib/site-scope"
+import { referralShareUrl } from "@/lib/referral"
 import { useLocale } from "@/i18n/LanguageProvider"
 import { intlLocale, type Locale } from "@/i18n/config"
 
@@ -445,19 +446,13 @@ export function MyOrdersPanel() {
     orders?.filter((order) => filterStatus === 0 || order.status === filterStatus) ?? []
 
   const recentPaidOrder = orders?.find((order) => [2, 3, 4].includes(order.status))
-  const referralOrigin =
-    SITE_SCOPE === "portal"
-      ? recentPaidOrder?.salesChannel === "home"
-        ? HOME_URL
-        : MEDICAL_URL
-      : ""
   const purchaseShareUrl = referralCode
-    ? `${referralOrigin}/zh/referral/?ref=${encodeURIComponent(referralCode)}`
+    ? referralShareUrl(referralCode, recentPaidOrder?.salesChannel)
     : ""
 
   const sharePurchase = async () => {
     if (!purchaseShareUrl) return
-    const url = new URL(purchaseShareUrl, window.location.origin).toString()
+    const url = purchaseShareUrl
     if (navigator.share) {
       try {
         await navigator.share({

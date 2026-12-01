@@ -1,25 +1,22 @@
 {
-  "name": "ai-website-clone-template",
+  "name": "chung-yip-storefront",
   "version": "0.3.1",
   "private": true,
-  "description": "Clone any website into a clean, modern Next.js codebase using AI coding agents",
-  "author": "JCodesMore",
+  "description": "CHUNG YIP medical, home and portal storefronts",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/JCodesMore/ai-website-cloner-template.git"
+    "url": "https://github.com/SRLove-git/ikeas.git"
   },
-  "homepage": "https://github.com/JCodesMore/ai-website-cloner-template",
+  "homepage": "https://life-sg.com",
   "bugs": {
-    "url": "https://github.com/JCodesMore/ai-website-cloner-template/issues"
+    "url": "https://github.com/SRLove-git/ikeas/issues"
   },
   "keywords": [
-    "claude-code",
-    "website-clone",
-    "reverse-engineering",
+    "chung-yip",
+    "storefront",
+    "ecommerce",
     "nextjs",
-    "ai",
-    "template",
     "tailwindcss",
     "shadcn-ui"
   ],
